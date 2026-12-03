@@ -9,7 +9,7 @@ source:
   target_directory: ros2-ament-cmake/src/work
 build:
   number: 3
-  script: bld_ament_cmake.bat
+  script: build_ament_cmake.sh
   post_process:
   - files:
     - '*.pc'
@@ -34,6 +34,7 @@ requirements:
   - git
   - git-lfs
   - m2-patch
+  - brush
   - cmake
   - cython
   - if: build_platform != target_platform

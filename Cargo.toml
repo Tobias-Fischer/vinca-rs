@@ -19,17 +19,12 @@ indexmap = { version = "2", features = ["serde"] }
 miette = { version = "7", features = ["fancy"] }
 minijinja = "2"
 # package.xml parsing (REP 149 conditions)
-# pixi-build-ros from the end of the unmerged pixi PRs (Tobias-Fischer/pixi
-# pixi-build-ros-requirements). Merge order: #7533 (shared lookup) and #7539 (names),
-# then #7540 (build scripts), then #7541 (requirement rules); repin to prefix-dev/pixi after.
-# + catkin script fixes (CMake arguments, Windows CMake policy minimum; branch
-# pixi-build-ros-catkin-cmake-args, on top of it)
-pixi-build-ros = { git = "https://github.com/Tobias-Fischer/pixi.git", rev = "3cb18be445098866616a698ccc7e810769d5db98" }
-# which builds are published: prefix-dev/rattler-build#2943, until merged
-rattler_build_core = { git = "https://github.com/Tobias-Fischer/rattler-build.git", rev = "44e5ee79dd2f845e6a87189ec006ad36b29910fa", default-features = false, features = ["rustls"] }
-rattler_build_recipe = "0.1.25"
-rattler_build_variant_config = "0.1.25"
-rattler_conda_types = { version = "0.58", default-features = false }
+# package.xml handling, names, build scripts and requirement rules shared with pixi
+pixi-build-ros = { git = "https://github.com/prefix-dev/pixi.git", tag = "pixi-build-ros-v0.8.0" }
+rattler_build_core = { version = "0.2.28", default-features = false, features = ["rustls"] }
+rattler_build_recipe = "0.1.27"
+rattler_build_variant_config = "0.1.27"
+rattler_conda_types = { version = "0.59", default-features = false }
 # pixi's repodata fetching (with tokio and url): sharded repodata, compression, HTTP caching
 rattler_repodata_gateway = { version = "0.38", default-features = false, features = ["gateway", "rustls"] }
 rattler_solve = { version = "13", default-features = false, features = ["resolvo"] }

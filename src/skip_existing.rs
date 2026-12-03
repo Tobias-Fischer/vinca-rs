@@ -4,7 +4,7 @@
 //! (variant hash + build number) is on one of the `skip_existing` channels, for
 //! this distribution. The recipes are rendered with rattler-build's own crates
 //! against the variant config to get those build strings, as built natively on
-//! the target platform; rattler-build's `--skip-existing` matching decides.
+//! the target platform, and matched like rattler-build's `--skip-existing`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,6 @@ use std::str::FromStr;
 
 use fs_err as fs;
 use miette::Diagnostic;
-use rattler_build_core::build::{PackageIdentity, existing_packages};
 use rattler_build_recipe::{RenderConfig, variant_render::RenderError};
 use rattler_conda_types::{PackageRecord, Subdir};
 use rattler_repodata_gateway::GatewayError;
@@ -34,6 +33,41 @@ pub enum Error {
 }
 
 type Result<T, E = Error> = std::result::Result<T, E>;
+
+/// The name, version (as written) and build string of a package: two packages
+/// with the same identity are the same build, as for rattler-build's
+/// `--skip-existing`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PackageIdentity {
+    name: String,
+    version: String,
+    build_string: String,
+}
+
+impl PackageIdentity {
+    fn new(name: impl AsRef<str>, version: impl ToString, build_string: impl Into<String>) -> Self {
+        Self {
+            name: name.as_ref().to_lowercase(),
+            version: version.to_string(),
+            build_string: build_string.into(),
+        }
+    }
+}
+
+impl From<&PackageRecord> for PackageIdentity {
+    fn from(r: &PackageRecord) -> Self {
+        Self::new(r.name.as_normalized(), &r.version, r.build.clone())
+    }
+}
+
+/// The `packages` that have a record with the same identity in `records`.
+fn existing_packages<'a>(
+    records: impl IntoIterator<Item = &'a PackageRecord>,
+    packages: &[PackageIdentity],
+) -> std::collections::HashSet<PackageIdentity> {
+    let wanted: std::collections::HashSet<&PackageIdentity> = packages.iter().collect();
+    records.into_iter().map(PackageIdentity::from).filter(|i| wanted.contains(i)).collect()
+}
 
 /// ROS 2 packages share their names across distributions (ros2-*): only builds
 /// for this distribution (its mutex, or the mutex's build string) count. Without
@@ -104,7 +138,7 @@ pub fn render(recipe: &Path, subdir: Subdir, variant_config: Option<&Path>) -> R
         .map(|v| {
             let r = v.recipe;
             let build: Option<String> = r.build.string.into();
-            PackageIdentity::new(r.package.name, r.package.version, build.unwrap_or_default())
+            PackageIdentity::new(r.package.name.as_normalized(), r.package.version, build.unwrap_or_default())
         })
         .collect())
 }

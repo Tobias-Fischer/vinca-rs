@@ -68,7 +68,7 @@ impl<'a> Generator<'a> {
     /// The distribution, as pixi-build-ros's rules know it.
     fn ros_distro(&self) -> pixi_build_ros::distro::Distro {
         let version = if self.distro.ros1 { RosVersion::Ros1 } else { RosVersion::Ros2 };
-        pixi_build_ros::distro::Distro { name: self.distro.name.clone(), version }
+        pixi_build_ros::distro::Distro { version, ..pixi_build_ros::distro::Distro::new(self.distro.name.clone()) }
     }
 
     // ---------------------------------------------------------------- naming
@@ -348,6 +348,8 @@ impl<'a> Generator<'a> {
             package_prefix: &prefix,
             distro: &self.distro.name,
             cmake_args: info.additional_cmake_args.as_deref().unwrap_or(""),
+            // RoboStack's logs show what pip does
+            pip_verbosity: "-vvv",
         };
         files
             .scripts
