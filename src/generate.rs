@@ -8,7 +8,9 @@ use std::path::PathBuf;
 
 use fs_err as fs;
 use miette::Diagnostic;
-use pixi_build_ros::build_script::{BuildMode, BuildType, ScriptVars, render_build_script, script_name};
+use pixi_build_ros::build_script::{
+    BuildMode, BuildType, ScriptVars, is_batch, render_build_script, script_interpreter, script_name,
+};
 use pixi_build_ros::distro::RosVersion;
 use pixi_build_ros::package_map::{MappedPackages, PackageMapError, lookup};
 use pixi_build_ros::package_xml::PackageXml;
@@ -68,7 +70,10 @@ impl<'a> Generator<'a> {
     /// The distribution, as pixi-build-ros's rules know it.
     fn ros_distro(&self) -> pixi_build_ros::distro::Distro {
         let version = if self.distro.ros1 { RosVersion::Ros1 } else { RosVersion::Ros2 };
-        pixi_build_ros::distro::Distro { version, ..pixi_build_ros::distro::Distro::new(self.distro.name.clone()) }
+        pixi_build_ros::distro::Distro {
+            version,
+            ..pixi_build_ros::distro::Distro::new(self.distro.name.clone())
+        }
     }
 
     // ---------------------------------------------------------------- naming
@@ -304,7 +309,10 @@ impl<'a> Generator<'a> {
         let python_free = rules.finish(&mut reqs);
 
         let mut recipe = Recipe::new(&conda, &version, self.conf.build_number_for(&conda));
-        recipe.build.script = Some(script.to_string());
+        recipe.build.script = Some(match script_interpreter(build_type, !unix) {
+            Some(interpreter) => Script::File { file: script.into(), interpreter: interpreter.into() },
+            None => Script::Plain(script.into()),
+        });
         recipe.build.post_process = sysroot_post_process();
         recipe.requirements =
             Requirements { build: reqs.build, host: reqs.host, run: reqs.run, ..Default::default() };
@@ -337,11 +345,7 @@ impl<'a> Generator<'a> {
         let info = self.conf.info(&conda);
         let prefix = self.prefix();
         let folder = self.distro.additional_folder(ros);
-        let source_dir = if unix {
-            format!("$SRC_DIR/$PKG_NAME/src/work/{folder}")
-        } else {
-            format!("%SRC_DIR%\\%PKG_NAME%\\src\\work\\{folder}")
-        };
+        let source_dir = source_dir(folder, is_batch(build_type, !unix));
         let vars = ScriptVars {
             generator: "vinca-rs (https://github.com/Tobias-Fischer/vinca-rs)",
             source_dir: &source_dir,
@@ -405,5 +409,29 @@ impl<'a> Generator<'a> {
         // only requirements: one build for every platform
         r.build.noarch = Some(Noarch::Generic);
         Some(RecipeDir { recipe: r, files: RecipeFiles::default() })
+    }
+}
+
+/// The checked-out sources, for the build script's double quotes: bash syntax
+/// (also for the ROS 2 scripts on Windows, run with brush) or a batch file's.
+fn source_dir(folder: &str, batch: bool) -> String {
+    let dir = if batch {
+        format!("%SRC_DIR%\\%PKG_NAME%\\src\\work\\{folder}")
+    } else {
+        format!("$SRC_DIR/$PKG_NAME/src/work/{folder}")
+    };
+    // in a batch file, `\"` would not close the quotes
+    dir.trim_end_matches(['/', '\\']).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_dir_syntax() {
+        assert_eq!(source_dir("", false), "$SRC_DIR/$PKG_NAME/src/work");
+        assert_eq!(source_dir("ws/pkg/", false), "$SRC_DIR/$PKG_NAME/src/work/ws/pkg");
+        assert_eq!(source_dir("", true), r"%SRC_DIR%\%PKG_NAME%\src\work");
     }
 }

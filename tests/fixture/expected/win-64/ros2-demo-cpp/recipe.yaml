@@ -12,7 +12,9 @@ source:
   - patch/ros2-demo-cpp.win.patch
 build:
   number: 3
-  script: build_ament_cmake.sh
+  script:
+    file: build_ament_cmake.sh
+    interpreter: brush
   post_process:
   - files:
     - '*.pc'

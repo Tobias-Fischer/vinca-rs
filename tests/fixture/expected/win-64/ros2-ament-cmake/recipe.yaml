@@ -9,7 +9,9 @@ source:
   target_directory: ros2-ament-cmake/src/work
 build:
   number: 3
-  script: build_ament_cmake.sh
+  script:
+    file: build_ament_cmake.sh
+    interpreter: brush
   post_process:
   - files:
     - '*.pc'
