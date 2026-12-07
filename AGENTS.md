@@ -4,7 +4,7 @@
 
 ## Compatibility with vinca
 
-- Generated recipes MUST stay equivalent to vinca's. Document deliberate differences under "Comparison with vinca" in [README.md](README.md); `tools/compare.py` compares two recipe directories by meaning.
+- Generated recipes MUST stay equivalent to vinca's. Document deliberate differences under "Differences from Python vinca" in [README.md](README.md).
 
 ## Testing
 

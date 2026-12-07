@@ -1,14 +1,15 @@
 # vinca-rs
 
-Generates the [rattler-build](https://rattler.build) recipes of a ROS 2
+Generates the [rattler-build](https://rattler.build) recipes of a ROS
 distribution, and the GitHub Actions workflow that builds them, for
 [RoboStack](https://robostack.github.io). A Rust rewrite of
 [vinca](https://github.com/RoboStack/vinca), reusing
 [pixi-build-ros](https://github.com/prefix-dev/pixi/tree/main/crates/pixi_build_ros)'s
 `package.xml` parsing and rattler-build's own crates for rendering.
 
-Status: experimental. It generates the same recipes as vinca for RoboStack's humble
-(see [Comparison with vinca](#comparison-with-vinca)).
+Status: experimental. It generates the same recipes as vinca for RoboStack's humble,
+about 20 times faster (see
+[Differences from Python vinca](#differences-from-python-vinca)).
 
 ## Usage
 
@@ -43,26 +44,40 @@ release is published there), `pixi build`, or a source dependency of another pix
 
 ## Configuration
 
-`vinca.yaml` can `extend` another one: package lists are combined, `mutex_package`
-is merged, other keys are replaced. Next to each layer: `patch/` (patches), `tests/`,
-`files/<pkg>/` (copied into that package's recipe directory, e.g. `ros_workspace`'s
-activation scripts), `pkg_additional_info.yaml` (per package: `build_number`,
-`additional_cmake_args`, dependency fixes `add_host`/`remove_run`/…), and the
-`conda_index` files (`robostack.yaml`). Patches are `<pkg>.patch` or
-`<pkg>.<platform>.patch` (`osx`, `linux`, `win`, `emscripten`, `unix`); `<pkg>` there and in the other files
-is a ROS or conda name. Entries for packages that aren't in the distribution are
-warned about. Selectors (`if`/`then`/`else`) are resolved for the target
-platform. Unknown keys are errors.
+A distribution is configured by its `vinca.yaml`, which can `extends:` another one
+(e.g. a base shared by several distributions):
+
+- package lists are combined, `mutex_package` is merged, every other key replaces
+  the base's;
+- selectors (`if`/`then`/`else`) are resolved for the target platform;
+- unknown keys are errors.
+
+Each layer (each `vinca.yaml`) can have these next to it; for the per-package files,
+the extending layer's entry of a package wins:
+
+| file | |
+|---|---|
+| `<patch_dir>/<pkg>.patch`, `<pkg>.<platform>.patch` | source patches; `<platform>` is `linux`, `osx`, `win`, `unix` or `emscripten` |
+| `tests/<pkg>.yaml` | the package's tests |
+| `files/<pkg>/` | copied into the package's recipe directory (e.g. `ros_workspace`'s activation scripts) |
+| `pkg_additional_info.yaml` | per package: `build_number`, `additional_cmake_args`, dependency fixes (`add_host`, `remove_run`, …) |
+| `conda_index` files (e.g. `robostack.yaml`) | rosdep key → conda packages |
+
+`<pkg>` is a ROS or a conda name. Entries for packages that aren't in the
+distribution are warned about.
+
+The keys of `vinca.yaml`:
 
 | key | |
 |---|---|
 | `ros_distro` | the rosdistro distribution |
-| `rosdistro_snapshot` | pinned releases with their dependencies (`vinca-snapshot`) |
+| `rosdistro_snapshot` | pinned releases with their dependencies (`vinca-rs snapshot`) |
 | `rosdistro_additional_recipes` | packages from elsewhere: `url`, `tag` or `rev`, `version`, `additional_folder`, `package_xml_name`, `submodules`, `override` |
 | `packages_select_by_deps` | the packages to build, with their dependencies |
 | `packages_exclude` | not built, and dropped from other packages' dependencies |
 | `packages_skip` | not built; dependents keep the dependency |
 | `conda_index` | rosdep key → conda packages (`robostack:` per platform) |
+| `patch_dir` | where the patches are |
 | `build_number`, `mutex_package`, `package_name_mode` | |
 | `skip_existing` | channels whose builds aren't built again |
 | `conditional_python_dependency` | only packages with Python content (ament_python, message packages, Python dependencies) get Python in host/run and with it the Python variants; the others are built once, with a test that they install no Python modules |
@@ -89,20 +104,19 @@ workflow limit.
   on macOS), and the fastest one that fits the size limit is written.
 - Legacy-name aliases (`ros-<distro>-<pkg>`) are built in their package's job.
 
-## Comparison with vinca
+## Differences from Python vinca
 
 These are vinca's recipes for RoboStack's humble (vinca 74d1e85 / RoboStack/vinca#200):
 
-- Same recipes on linux-64, osx-arm64 and win-64 (2531 / 2181 / 1837). Build
-  scripts, patches, sources, tests and metadata are identical. `tools/compare.py`
-  compares by meaning.
+- Same recipes on linux-64, osx-arm64 and win-64 (2531 / 2181 / 1837): patches,
+  sources, tests and metadata are identical.
 - Platform selectors are resolved at generation, so each recipe carries the
   target's build script (`script: build_ament_cmake.sh`), not both.
-- ROS 2 only: the build scripts lost their catkin/ROS 1 parts; packages with build
-  type `cmake` (or none, i.e. catkin by REP 140) use `build_cmake.sh`.
+- The build scripts are pixi-build-ros's: one bash script per build type (ament_cmake,
+  ament_python, cmake, catkin), run with brush on Windows.
 - Packages that only wrap a conda-forge package (`generate_dummy_package_with_run_deps`)
   only depend on it and the mutex.
-- Every ament package gets a `package_contents` test for its `package.xml` (#108).
+- Every ament package gets a `package_contents` test for its `package.xml` (RoboStack/vinca#108).
 - Licenses: an explicit table maps the common non-SPDX names, and everything else
   has to be valid SPDX.
 
@@ -110,31 +124,9 @@ These are vinca's recipes for RoboStack's humble (vinca 74d1e85 / RoboStack/vinc
 `jazzy/2026-10-05`: 2469 packages, identical), in 23 s instead of 6 min. Snapshot
 entries without `dependencies` are an error: regenerate the snapshot.
 
-Not ported: ROS 1, GitLab/Azure pipelines, `vinca-migrate`, `variants_mode: local`,
+Not ported: GitLab/Azure pipelines, `vinca-migrate`, `variants_mode: local`,
 `skip_testing`, single-file recipes, archive and GitLab sources, remote `conda_index`,
 `-n` (skip-existing compares exact build strings).
-
-## Performance
-
-RoboStack's humble (2531 recipes on linux-64), against vinca 74d1e85, on an Apple M5
-(10 cores), with [hyperfine](https://github.com/sharkdp/hyperfine). Every command does
-its real work, network included (rosdistro cache, package.xml files, repodata), as
-in CI. `benchmarks/run.sh <robostack checkout>` reproduces it; the tables are in
-`benchmarks/results/`.
-
-| task | vinca | vinca-rs | |
-|---|---:|---:|---:|
-| generate every recipe (`vinca -m`) | 40.1 s ± 21.9 | 2.0 s ± 0.04 | **20x** |
-| generate, skipping published builds (`skip_existing`) | 35.2 s ± 11.8 | 4.8 s ± 0.6 | **7.3x** |
-| plan the full-rebuild workflow (`vinca-gha`) | 8.1 s ± 0.1 | 0.35 s ± 0.04 | **23x** |
-| snapshot rosdistro at a sync tag (`vinca-snapshot`) | 3.4 min ± 1.4 | 0.2 min ± 0.2 | **21x** |
-
-Skip-existing fetches the channel's records of the generated packages with pixi's
-repodata gateway (rattler): compressed or sharded repodata, fetched in parallel and
-cached with HTTP caching in rattler's cache, which pixi and rattler-build share. Cold it
-takes ~6 s for humble's 2531 recipes (anaconda.org), warm ~3.5 s: 2 s of generation and
-~1.5 s of rendering every recipe with rattler-build's crates (in parallel) for its build
-strings.
 
 ## For contributors
 
@@ -171,6 +163,4 @@ The golden test (`src/golden.rs`) generates the offline distribution in
 
 To check that a change leaves real recipes alone, generate a distribution
 (e.g. RoboStack's `distros/<distro>/work`) with the old and the new binary and
-`diff -r` the two directories; `python tools/compare.py <old> <new> <platform>`
-compares by meaning (selectors evaluated, requirement lists as sets), e.g. against
-Python vinca's recipes.
+`diff -r` the two directories.
